@@ -1050,6 +1050,11 @@ class App:
                 ("Period (simulated)", measured)]
         if real_values:
             rows.append(("Period (observed)", format_time(sim.body.period)))
+        if sim.relativity and sim.gravity:          # these three come from Newton's formulas
+            newton = {"Period (theory)": "Period (Newton)", "Closest distance": "Closest (Newton)",
+                      "Farthest distance": "Farthest (Newton)"}
+        else:
+            newton = {}
         rows.append(("", ""))
         if sim.relativity and sim.gravity:          # relativity rows replace the two masses
             turn = precession_formula(sim.mu, orbit.a, orbit.e, sim.boost) if bound else None
@@ -1084,6 +1089,7 @@ class App:
             size, name = (AU ** 2, "AU²") if self.unit == AU else (1e6, "km²")
             rows.append(("Area per T/12", f"{sci(sum(areas) / len(areas) / size)} {name}"))
             rows.append(("Areas differ by", f"{spread:.3f} %"))
+        rows = [(newton.get(name, name), value) for name, value in rows]
         self.results_text.set_text("RESULTS\n" + "\n".join(f"{name:<19}{value}" for name, value in rows))
 
     def explanation(self):
