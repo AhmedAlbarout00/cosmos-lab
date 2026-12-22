@@ -1,6 +1,7 @@
 """
 COSMOS LAB - Computational Physics & Astronomy Explorer
 An interactive orbital-mechanics laboratory written in Python.
+Version 1.1: Newton's gravity, plus the main correction from Einstein's general relativity.
 
 How to run (Python 3.8 or newer, matplotlib 3.7 or newer):
     pip install matplotlib        (this also installs numpy)
@@ -31,6 +32,7 @@ from matplotlib.widgets import Button, RadioButtons, Slider
 # 1. CONSTANTS AND DATA
 # =====================================================================
 G = 6.6743e-11            # gravitational constant, m^3 / (kg s^2)
+C = 299_792_458.0         # speed of light, m/s
 AU = 1.495978707e11       # astronomical unit (mean Earth-Sun distance), m
 DAY = 86400.0             # seconds in a day
 YEAR = 365.25 * DAY
@@ -104,32 +106,49 @@ BODIES = [
 # Two-body problem: we follow the position (x, y) of the orbiting body
 # relative to the central one:      r'' = -G (M + m) r / |r|^3
 # A "state" is the tuple (x, y, vx, vy).   mu = G (M + m)
+#
+# General relativity (Schwarzschild orbit) multiplies Newton's pull by
+#       1 + 3 h^2 / (c^2 r^2)        h = angular momentum per unit mass
+# h stays constant along an orbit, so we store  k = 3 h^2 / c^2  once.
+# k = 0 gives pure Newtonian gravity.
 # =====================================================================
-def acceleration(x, y, mu):
+def acceleration(x, y, mu, k=0.0):
     """Gravitational acceleration, pointing toward the central body."""
-    k = -mu / math.hypot(x, y) ** 3
-    return k * x, k * y
+    r = math.hypot(x, y)
+    pull = -mu / r ** 3 * (1 + k / r ** 2)
+    return pull * x, pull * y
 
 
-def euler_step(x, y, vx, vy, dt, mu):
+def relativity_constant(state, boost=1.0):
+    """k = 3 h^2 / c^2 for this orbit (boost > 1 exaggerates the effect)."""
+    x, y, vx, vy = state
+    return 3 * boost * (x * vy - y * vx) ** 2 / C ** 2
+
+
+def precession_formula(mu, a, e, boost=1.0):
+    """Einstein's formula: how far the closest point turns in one orbit (radians)."""
+    return 6 * math.pi * mu * boost / (C ** 2 * a * (1 - e * e))
+
+
+def euler_step(x, y, vx, vy, dt, mu, k=0.0):
     """Euler's method: the simplest and least accurate."""
-    ax, ay = acceleration(x, y, mu)
+    ax, ay = acceleration(x, y, mu, k)
     return x + vx * dt, y + vy * dt, vx + ax * dt, vy + ay * dt
 
 
-def verlet_step(x, y, vx, vy, dt, mu):
+def verlet_step(x, y, vx, vy, dt, mu, k=0.0):
     """Velocity Verlet: conserves energy well."""
-    ax, ay = acceleration(x, y, mu)
+    ax, ay = acceleration(x, y, mu, k)
     x += vx * dt + 0.5 * ax * dt * dt
     y += vy * dt + 0.5 * ay * dt * dt
-    bx, by = acceleration(x, y, mu)
+    bx, by = acceleration(x, y, mu, k)
     return x, y, vx + 0.5 * (ax + bx) * dt, vy + 0.5 * (ay + by) * dt
 
 
-def rk4_step(x, y, vx, vy, dt, mu):
+def rk4_step(x, y, vx, vy, dt, mu, k=0.0):
     """Fourth-order Runge-Kutta: very accurate."""
     def derivative(s):
-        return (s[2], s[3], *acceleration(s[0], s[1], mu))
+        return (s[2], s[3], *acceleration(s[0], s[1], mu, k))
 
     s = (x, y, vx, vy)
     k1 = derivative(s)
@@ -142,15 +161,15 @@ def rk4_step(x, y, vx, vy, dt, mu):
 METHODS = {"Velocity Verlet": verlet_step, "Runge-Kutta 4": rk4_step, "Euler": euler_step}
 
 
-def advance(state, dt, mu, method, r_min, eta):
+def advance(state, dt, mu, method, r_min, eta, k=0.0):
     """Move forward by dt, with smaller sub-steps close to the center.
     eta = 2*pi / (steps per orbit). Returns (new_state, collided)."""
     step = METHODS[method]
     left = dt
     while left > 0:
         r = math.hypot(state[0], state[1])
-        h = min(left, 1.2 * eta * math.sqrt(r ** 3 / mu)) if mu > 0 else left
-        state = step(*state, h, mu)
+        h = min(left, 1.2 * eta * math.sqrt(r ** 3 / (mu * (1 + k / r ** 2)))) if mu > 0 else left
+        state = step(*state, h, mu, k)
         left -= h
         if math.hypot(state[0], state[1]) <= r_min:
             return state, True
@@ -231,6 +250,28 @@ def measure_period(M, m, a, e):
         t += dt
 
 
+def measure_precession(M, m, a, e, relativity=True, orbits=4):
+    """Measure by simulation how far the closest point turns in one orbit (radians)."""
+    mu = G * (M + m)
+    r = a * (1 - e)
+    state = (r, 0.0, 0.0, math.sqrt(mu * (1 + e) / r))       # start at the closest point
+    k = relativity_constant(state) if relativity else 0.0
+    angle, turned, found = 0.0, 0.0, 0
+    while found < orbits:
+        dt = 0.005 * math.sqrt(math.hypot(state[0], state[1]) ** 3 / mu)
+        old = state
+        state = rk4_step(*old, dt, mu, k)
+        before = old[0] * old[2] + old[1] * old[3]            # negative: coming closer
+        after = state[0] * state[2] + state[1] * state[3]     # positive: moving away
+        if before < 0 <= after:
+            exact = rk4_step(*old, dt * before / (before - after), mu, k)
+            new_angle = math.atan2(exact[1], exact[0])
+            turned += (new_angle - angle + math.pi) % (2 * math.pi) - math.pi
+            angle = new_angle
+            found += 1
+    return turned / orbits
+
+
 def compare_methods(state0, mu, r_min, orbits=10, steps=500):
     """Largest relative energy error (%) of each method as time passes."""
     r0 = math.hypot(state0[0], state0[1])
@@ -264,6 +305,8 @@ class Simulation:
     def __init__(self):
         self.method = "Velocity Verlet"
         self.steps = 2000                 # time steps per orbit
+        self.relativity = False           # Einstein's correction on or off
+        self.boost = 1.0                  # 1 = the real effect
         self.choose(BODIES[2])            # start with the Earth
 
     def choose(self, body):
@@ -301,7 +344,6 @@ class Simulation:
         rad = math.radians(self.angle)
         self.state = (self.r0, 0.0, self.v0 * math.cos(rad), self.v0 * math.sin(rad))
         self.state0 = self.state
-        self.r_min = self.body.center.radius + self.body.radius    # collision distance
         self.t = 0.0
         self.gravity = True
         self.crashed = False
@@ -311,6 +353,17 @@ class Simulation:
     def start_orbit(self):
         """Begin a new orbit from the current position and velocity."""
         self.orbit = orbital_elements(self.state, self.mu)
+        self.r_min = self.body.center.radius + self.body.radius    # collision distance
+        self.k = 0.0                                               # Newton only
+        if self.relativity:
+            self.k = relativity_constant(self.state, self.boost)
+            # nothing comes back from inside the event horizon
+            self.r_min = max(self.r_min, 2 * self.mu * self.boost / C ** 2)
+        x, y, vx, vy = self.state
+        at_closest = (abs(x * vx + y * vy) < 1e-9 * math.hypot(x, y) * math.hypot(vx, vy)
+                      and math.hypot(vx, vy) ** 2 > 1.01 * self.mu / math.hypot(x, y))
+        self.closest_angle = math.atan2(y, x) if at_closest else None
+        self.measured_precession = None
         T0 = 2 * math.pi * math.sqrt(self.r0 ** 3 / self.mu)
         reference = min(self.orbit.period, 200 * T0) if self.orbit.bound else T0
         self.reference_period = reference
@@ -320,7 +373,7 @@ class Simulation:
         self.E0 = E
         r = math.hypot(self.state[0], self.state[1])
         self.E_scale = max(abs(E), 0.05 * G * self.M * self.m / r)
-        self.trail = deque([self.state[:2]], maxlen=1600)
+        self.trail = deque([self.state[:2]], maxlen=5000 if self.relativity else 1600)
         self.history = deque(maxlen=720)          # (t, K, U, E, speed, distance)
         self.sectors = deque(maxlen=11)           # finished Kepler sectors
         self.sector_points = [self.state[:2]]
@@ -338,7 +391,8 @@ class Simulation:
         x, y, vx, vy = self.state
         reduced_mass = self.M * self.m / (self.M + self.m)
         K = 0.5 * reduced_mass * (vx * vx + vy * vy)
-        U = -G * self.M * self.m / math.hypot(x, y) if self.gravity else 0.0
+        r = math.hypot(x, y)
+        U = -G * self.M * self.m / r * (1 + self.k / (3 * r * r)) if self.gravity else 0.0
         return K, U, K + U
 
     def record(self):
@@ -353,9 +407,9 @@ class Simulation:
             points.append((x, y))
 
     def step(self):
-        px, py = self.state[0], self.state[1]
+        px, py, pvx, pvy = self.state
         self.state, self.crashed = advance(self.state, self.dt, self.mu if self.gravity else 0.0,
-                                           self.method, self.r_min, 2 * math.pi / self.steps)
+                                           self.method, self.r_min, 2 * math.pi / self.steps, self.k)
         self.t += self.dt
         x, y = self.state[0], self.state[1]
 
@@ -369,6 +423,16 @@ class Simulation:
             self.measured_period = crossing - self.revolution_start
             self.revolution_start = crossing
             self.swept -= math.copysign(2 * math.pi, self.swept)
+
+        # Precession: find the closest point of each orbit and see how far it turned
+        before = px * pvx + py * pvy
+        after = x * self.state[2] + y * self.state[3]
+        if self.gravity and before < 0 <= after:
+            f = before / (before - after)
+            angle = math.atan2(py + (y - py) * f, px + (x - px) * f)
+            if self.closest_angle is not None:
+                self.measured_precession = (angle - self.closest_angle + math.pi) % (2 * math.pi) - math.pi
+            self.closest_angle = angle
 
         self.add_point(self.trail, x, y)
 
@@ -446,6 +510,23 @@ def format_time(seconds):
 
 def format_distance(meters):
     return f"{sci(meters / AU, 4)} AU" if meters >= 0.05 * AU else f"{meters / 1000:,.0f} km"
+
+
+def format_angle(radians):
+    degrees = math.degrees(radians)
+    if abs(degrees) >= 1:
+        return f"{degrees:.2f}°"
+    if abs(degrees) >= 1 / 60:
+        return f"{degrees * 60:.2f} arcmin"
+    return f"{sci(degrees * 3600)} arcsec"
+
+
+def format_lag(seconds_per_day):
+    if seconds_per_day >= 1:
+        return f"{sci(seconds_per_day)} s/day"
+    if seconds_per_day >= 1e-3:
+        return f"{sci(seconds_per_day * 1e3)} ms/day"
+    return f"{sci(seconds_per_day * 1e6)} µs/day"
 
 
 class App:
@@ -551,12 +632,14 @@ class App:
         self.add_radio([0.008, 0.428, 0.14, 0.078], "Method", list(METHODS), 0, self.on_method)
 
         actions = [("pause", self.on_pause), ("restart", self.on_restart), ("real", self.on_real),
-                   ("gravity", self.on_gravity), ("circular", self.on_circular),
+                   ("gravity", self.on_gravity), ("relativity", self.on_relativity),
+                   ("circular", self.on_circular),
                    ("escape", self.on_escape), ("vectors", self.on_vectors), ("areas", self.on_areas),
-                   ("kepler", self.test_kepler), ("compare", self.compare), ("csv", self.save_csv)]
+                   ("kepler", self.test_kepler), ("einstein", self.test_einstein),
+                   ("compare", self.compare), ("csv", self.save_csv)]
         self.buttons = {}
         for i, (key, action) in enumerate(actions):
-            button = Button(self.fig.add_axes([0.008, 0.385 - 0.035 * i, 0.14, 0.03]),
+            button = Button(self.fig.add_axes([0.008, 0.388 - 0.0292 * i, 0.14, 0.026]),
                             self.button_labels()[key], color=BUTTON, hovercolor=HOVER)
             button.label.set_fontsize(8.5)
             button.on_clicked(action)
@@ -568,7 +651,8 @@ class App:
                 ("distance", "Distance", -2, 2, self.on_distance),
                 ("angle", "Launch angle", 30, 150, self.on_angle),
                 ("steps", "Steps per orbit", 2, 4.3, self.on_steps),
-                ("playback", "Playback speed", -2, 2, self.on_playback)]
+                ("playback", "Playback speed", -2, 2, self.on_playback),
+                ("boost", "Relativity boost", 0, 6, self.on_boost)]
         self.sliders = {}
         for i, (key, label, low, high, action) in enumerate(rows):
             slider = Slider(self.fig.add_axes([0.255, 0.255 - 0.035 * i, 0.235, 0.022]), label,
@@ -591,6 +675,8 @@ class App:
                 "restart": "Restart",
                 "real": "Real values",
                 "gravity": "Turn gravity off" if self.sim.gravity else "Turn gravity on",
+                "relativity": "Turn relativity off" if self.sim.relativity else "Turn relativity on",
+                "einstein": "Test Einstein",
                 "circular": "Circular orbit",
                 "escape": "Escape speed",
                 "vectors": "Hide arrows" if self.show_vectors else "Show arrows",
@@ -621,7 +707,8 @@ class App:
                   "distance": math.log2(sim.distance_factor),
                   "angle": sim.angle,
                   "steps": math.log10(sim.steps),
-                  "playback": math.log2(self.playback)}
+                  "playback": math.log2(self.playback),
+                  "boost": math.log10(sim.boost)}
         for key, value in values.items():
             self.sliders[key].eventson = False
             self.sliders[key].set_val(value)
@@ -636,7 +723,8 @@ class App:
                  "distance": f"×{sci(sim.distance_factor)}",
                  "angle": f"{sim.angle:.0f}°",
                  "steps": f"{sim.steps:,}",
-                 "playback": f"×{sci(self.playback)}"}
+                 "playback": f"×{sci(self.playback)}",
+                 "boost": "×1 (real)" if sim.boost == 1 else f"×{sim.boost:,.0f}"}
         for key, text in texts.items():
             self.sliders[key].valtext.set_text(text)
 
@@ -695,6 +783,15 @@ class App:
         self.playback = 2 ** value
         self.label_sliders()
         self.fig.canvas.draw_idle()
+
+    def on_boost(self, value):
+        self.sim.boost = float(round(10 ** value))
+        self.sim.relativity = True          # using the slider switches Einstein on
+        self.restart()
+
+    def on_relativity(self, event=None):
+        self.sim.relativity = not self.sim.relativity
+        self.restart()
 
     def on_pause(self, event=None):
         self.running = not self.running
@@ -755,6 +852,11 @@ class App:
         xs = np.concatenate([f1 * ox[near], f2 * ox[near], [0.0]])
         ys = np.concatenate([f1 * oy[near], f2 * oy[near], [0.0]])
         x, y = sim.state[0], sim.state[1]
+        if (sim.relativity and sim.orbit.bound
+                and precession_formula(sim.mu, sim.orbit.a, sim.orbit.e, sim.boost) > 0.03):
+            reach = sim.orbit.farthest          # the ellipse turns: leave room on all sides
+            xs = np.append(xs, [-f2 * reach, f2 * reach])
+            ys = np.append(ys, [-f2 * reach, f2 * reach])
         if not (xs.min() <= f2 * x <= xs.max() and ys.min() <= f2 * y <= ys.max()):
             k = 1.5 * min(1.0, 5 * sim.r0 / math.hypot(x, y))     # follow it, but not forever
             xs = np.append(xs, [f1 * x * k, f2 * x * k])
@@ -827,6 +929,8 @@ class App:
             status = "The body has left the view."
         elif not sim.gravity:
             status = "Gravity is OFF: straight line, constant speed."
+        elif sim.relativity and sim.boost > 1:
+            status = f"Relativity exaggerated ×{sim.boost:,.0f} (not the real size)"
         elif sim.restarted:
             status = "Gravity is back: a new orbit."
         else:
@@ -847,6 +951,7 @@ class App:
         self.timer.stop()
         plt.close("Kepler's third law")        # also close the experiment windows
         plt.close("Compare methods")
+        plt.close("Einstein test")
 
     def on_resize(self, event=None):
         """Scale the text with the window, so that it fits small and large screens."""
@@ -934,7 +1039,7 @@ class App:
         bound = orbit.bound and sim.gravity
         real_values = (sim.mass_factor == sim.central_factor == sim.distance_factor == 1
                        and sim.angle == 90 and math.isclose(sim.v0, sim.v0_real, rel_tol=1e-3)
-                       and not sim.restarted)
+                       and not sim.restarted and not (sim.relativity and sim.boost > 1))
         if sim.measured_period and sim.gravity:
             measured = format_time(sim.measured_period)
         else:
@@ -945,10 +1050,26 @@ class App:
                 ("Period (simulated)", measured)]
         if real_values:
             rows.append(("Period (observed)", format_time(sim.body.period)))
-        rows += [("", ""),
-                 ("Body mass", f"{sci(sim.m)} kg"),
-                 ("Central mass", f"{sci(sim.M)} kg"),
-                 ("Kinetic energy K", f"{sci(K)} J"),
+        rows.append(("", ""))
+        if sim.relativity and sim.gravity:          # relativity rows replace the two masses
+            turn = precession_formula(sim.mu, orbit.a, orbit.e, sim.boost) if bound else None
+            measured_turn = sim.measured_precession
+            if turn is None or orbit.e < 0.005:
+                simulated = "-"
+            elif math.degrees(turn) < 0.5:
+                simulated = "use Test Einstein"       # too small for the live picture
+            elif measured_turn is None:
+                simulated = "after one orbit"
+            else:
+                simulated = format_angle(measured_turn)
+            lag = (sim.mu / r + speed ** 2 / 2) / C ** 2 * DAY
+            rows += [("Turn (formula)", format_angle(turn) if turn else "-"),
+                     ("Turn (simulated)", simulated),
+                     ("Clock slows by", format_lag(lag))]
+        else:
+            rows += [("Body mass", f"{sci(sim.m)} kg"),
+                     ("Central mass", f"{sci(sim.M)} kg")]
+        rows += [("Kinetic energy K", f"{sci(K)} J"),
                  ("Potential energy U", f"{sci(U)} J"),
                  ("Total energy E", f"{sci(E)} J"),
                  ("Energy drift", f"{sci((E - sim.E0) / sim.E_scale * 100, 2)} %" if sim.gravity else "-"),
@@ -970,6 +1091,8 @@ class App:
         sim, orbit = self.sim, self.sim.orbit
         body, center = sim.body, sim.body.center
         notes = [body.note]
+        if sim.relativity and sim.gravity:
+            return self.relativity_explanation()
         if sim.crashed:
             notes.append(f"COLLISION: the body hit {center.name}. Use more sideways speed "
                          "or start farther away.")
@@ -1002,11 +1125,29 @@ class App:
             notes.append("The body is not tiny next to the center, so both circle their common "
                          "center of mass (+). Astronomers find exoplanets from this wobble.")
         if center is SGR_A:
-            notes.append("Near a black hole, Einstein's relativity adds small effects that this "
-                         "Newtonian model ignores.")
+            notes.append("Near a black hole, Newton is not enough. Turn relativity on and see.")
         if sim.method == "Euler":
             notes.append("Euler's method adds a little energy at every step, so the orbit slowly "
                          "spirals outward. That is a numerical error, not physics.")
+        return "WHAT DOES IT MEAN?\n\n" + "\n".join(
+            textwrap.fill(note, 43, initial_indent="• ", subsequent_indent="  ") for note in notes)
+
+    def relativity_explanation(self):
+        sim = self.sim
+        notes = ["Einstein: mass curves space and time. Near the center the pull is a bit "
+                 "stronger than Newton's.",
+                 "So the ellipse does not close: its closest point turns a little each orbit "
+                 "(precession).",
+                 "Dashed line: Newton's orbit. Solid line: with Einstein's correction.",
+                 "Clocks run slower deep in gravity and at high speed (time dilation)."]
+        if sim.boost > 1:
+            notes.append(f"The effect is EXAGGERATED ×{sim.boost:,.0f} so that you can see it. "
+                         "The formula is only accurate while the turn is small.")
+        else:
+            notes.append("This is the real size, far too small to see. Try the Relativity boost "
+                         "slider, or press Test Einstein.")
+        if sim.crashed:
+            notes.append("CAPTURED or collided: the body came too close to the center.")
         return "WHAT DOES IT MEAN?\n\n" + "\n".join(
             textwrap.fill(note, 43, initial_indent="• ", subsequent_indent="  ") for note in notes)
 
@@ -1073,6 +1214,50 @@ class App:
         ax.set_ylabel("orbital period T (years)")
         ax.grid(True)
         ax.legend()
+        figure.tight_layout()
+        figure.canvas.draw_idle()
+        figure.show()
+
+    def test_einstein(self, event=None):
+        """Measure the precession by simulation and compare it with Einstein's formula."""
+        names = ["Mercury", "Venus", "Earth", "Mars", "Star S2"]
+        rows = []
+        print("\nEINSTEIN TEST: how far the closest point of the orbit turns")
+        print(f"{'body':<9}{'simulated':>14}{'formula':>14}   unit")
+        for name in names:
+            body = next(b for b in BODIES if b.name == name)
+            M, m, a, e = body.center.mass, body.mass, body.a, body.e
+            # subtracting a Newtonian run removes the tiny errors of the computer
+            turn = (measure_precession(M, m, a, e) - measure_precession(M, m, a, e, relativity=False))
+            formula = precession_formula(G * (M + m), a, e)
+            if name == "Star S2":
+                scale, unit = math.degrees(1) * 60, "arcmin per orbit"
+            else:
+                scale, unit = math.degrees(1) * 3600 * 100 * YEAR / body.period, "arcsec per century"
+            rows.append((name, turn * scale, formula * scale, unit))
+            print(f"{name:<9}{turn * scale:>14.3f}{formula * scale:>14.3f}   {unit}")
+
+        figure = plt.figure("Einstein test", figsize=(9, 5), clear=True)
+        ax = figure.add_subplot()
+        planets = rows[:4]
+        x = range(len(planets))
+        ax.plot(x, [row[2] for row in planets], "o", ms=16, mfc="none", mec=ORANGE, mew=2,
+                label="Einstein's formula")
+        ax.plot(x, [row[1] for row in planets], "o", ms=7, color=BLUE, label="measured by the simulation")
+        for i, row in enumerate(planets):
+            ax.annotate(f'{row[1]:.2f}"', (i, row[1]), textcoords="offset points", xytext=(14, -3))
+        ax.set_xticks(list(x), [row[0] for row in planets])
+        ax.set_xlim(-0.5, len(planets) - 0.3)
+        ax.set_ylim(0, 1.2 * planets[0][2])
+        ax.set_ylabel("precession (arcseconds per century)")
+        ax.set_title("General relativity: the orbit slowly turns")
+        s2 = rows[4]
+        ax.text(0.98, 0.62, f"Star S2 around the black hole:\n"
+                            f"simulation {s2[1]:.2f} arcmin per orbit\n"
+                            f"formula {s2[2]:.2f} arcmin per orbit",
+                transform=ax.transAxes, ha="right")
+        ax.grid(True)
+        ax.legend(loc="upper right")
         figure.tight_layout()
         figure.canvas.draw_idle()
         figure.show()

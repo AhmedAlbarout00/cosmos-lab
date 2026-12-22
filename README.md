@@ -1,6 +1,6 @@
 # COSMOS LAB — Computational Physics & Astronomy Explorer
 
-An interactive orbital-mechanics lab written in Python. Pick a body, change its mass, distance and launch speed, and watch it orbit a star, a planet or a black hole while the program computes its energy, period and orbit shape in real time.
+An interactive orbital-mechanics lab written in Python. Pick a body, change its mass, distance and launch speed, and watch it orbit a star, a planet or a black hole while the program computes its energy, period and orbit shape in real time. Switch on Einstein's correction and watch the orbit slowly turn.
 
 ![COSMOS LAB screenshot](screenshots/cosmos-lab.png)
 
@@ -10,6 +10,8 @@ An interactive orbital-mechanics lab written in Python. Pick a body, change its 
 - **Computes** kinetic, potential and total energy, the orbit type (circle, ellipse, parabola, hyperbola), the period, and the closest and farthest distances.
 - **Compares** three numerical methods (Euler, Velocity Verlet, Runge-Kutta 4) and shows how their energy errors differ.
 - **Tests Kepler's laws**: shows the shaded areas of equal time (second law), and fits T² ∝ a³ to the simulated periods (third law).
+- **Adds general relativity**: the Schwarzschild correction to the orbit, which makes the closest point turn (precession). A **Test Einstein** experiment compares the simulation with Einstein's formula, and a boost slider exaggerates the effect so that you can see it.
+- **Shows time dilation**: how much slower a clock runs on the orbiting body.
 - **Exports** the recorded data to a CSV file.
 
 ## Download
@@ -44,6 +46,21 @@ Each body is simulated with small time steps. The default method, Velocity Verle
 - [Wikipedia: S2 (star)](https://en.wikipedia.org/wiki/S2_%28star%29)
 - [Wikipedia: Alpha Centauri](https://en.wikipedia.org/wiki/Alpha_Centauri)
 
+## Einstein's correction
+
+With relativity on, Newton's pull is multiplied by `1 + 3h² / (c²r²)`, where `h` is the angular momentum per unit mass, `c` the speed of light and `r` the distance. This reproduces the orbit shape of a small body in the Schwarzschild solution of general relativity. The orbit then turns by about `6πGM / (c²a(1−e²))` radians every revolution.
+
+| Orbit | Simulation | Einstein's formula |
+|---|---|---|
+| Mercury (arcsec per century) | 42.97 | 42.97 |
+| Venus (arcsec per century) | 8.62 | 8.62 |
+| Earth (arcsec per century) | 3.84 | 3.84 |
+| Star S2 (arcmin per orbit) | 12.18 | 12.16 |
+
+Astronomers measured this turn for the star S2 and found it consistent with general relativity ([GRAVITY Collaboration, 2020](https://arxiv.org/abs/2004.07187)).
+
+![Einstein test](screenshots/einstein-test.png)
+
 ## Limits
 
-This is a Newtonian model. Near a black hole, Einstein's general relativity adds effects that it does not include. The program was tested with a non-interactive plotting backend; if a window fails on your computer, please report the error message.
+This is not the whole of general relativity. It includes the main orbit correction around a non-rotating mass and a weak-field estimate of time dilation. It does not include rotating black holes, gravitational waves, or the bending of light. For two bodies of similar mass it is an approximation. The relativity boost slider is an exaggeration for teaching, not real physics. The program was tested with a non-interactive plotting backend; if a window fails on your computer, please report the error message.
