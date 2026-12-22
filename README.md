@@ -12,6 +12,13 @@ An interactive orbital-mechanics lab written in Python. Pick a body, change its 
 - **Tests Kepler's laws**: shows the shaded areas of equal time (second law), and fits T² ∝ a³ to the simulated periods (third law).
 - **Exports** the recorded data to a CSV file.
 
+## Download
+
+```bash
+git clone https://github.com/AhmedAlbarout00/cosmos-lab.git
+cd cosmos-lab
+```
+
 ## How to run
 
 You need Python 3.8 or newer.
