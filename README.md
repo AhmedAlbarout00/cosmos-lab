@@ -65,4 +65,4 @@ Astronomers measured this turn for the star S2 and found it consistent with gene
 
 ## Limits
 
-This is not the whole of general relativity. It includes the main orbit correction around a non-rotating mass and a weak-field estimate of time dilation. It does not include rotating black holes, gravitational waves, or the bending of light. For two bodies of similar mass it is an approximation. The relativity boost slider is an exaggeration for teaching, not real physics. The program was tested with a non-interactive plotting backend; if a window fails on your computer, please report the error message.
+This is not the whole of general relativity. It includes the main orbit correction around a non-rotating mass and a weak-field estimate of time dilation. It does not include rotating black holes, gravitational waves, or the bending of light. For two bodies of similar mass it is an approximation. The relativity boost slider is an exaggeration for teaching, not real physics.
