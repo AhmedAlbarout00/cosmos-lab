@@ -4,7 +4,7 @@ An interactive orbital-mechanics lab written in Python. Pick a body, change its 
 
 ![COSMOS LAB screenshot](screenshots/cosmos-lab.png)
 
-**Full explanation for beginners** (physics, math, code and relativity): [docs/EXPLAINED.md](docs/EXPLAINED.md)
+**Full explanation** (physics, math, code and relativity): [docs/EXPLAINED.md](docs/EXPLAINED.md)
 
 ## What it does
 
