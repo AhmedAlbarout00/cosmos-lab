@@ -4,6 +4,8 @@ An interactive orbital-mechanics lab written in Python. Pick a body, change its 
 
 ![COSMOS LAB screenshot](screenshots/cosmos-lab.png)
 
+**Full explanation for beginners** (physics, math, code and relativity): [docs/EXPLAINED.md](docs/EXPLAINED.md)
+
 ## What it does
 
 - **Simulates** 13 bodies (planets, Halley's Comet, the Moon, the ISS, the star S2 around Sagittarius A*, and Alpha Centauri B) using Newton's law of gravity.
