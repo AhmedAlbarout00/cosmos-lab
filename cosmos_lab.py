@@ -115,7 +115,6 @@ BODIES = [
 def acceleration(x, y, mu, k=0.0):
     """Gravitational acceleration, pointing toward the central body."""
     r = math.hypot(x, y)
-    # The vector r has length r, so r / r**3 has length 1 / r**2: the pull falls off with the square of the distance.
     pull = -mu / r ** 3 * (1 + k / r ** 2)
     return pull * x, pull * y
 
