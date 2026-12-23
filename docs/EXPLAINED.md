@@ -36,7 +36,7 @@ The program uses two bodies only. Let r be the vector from the big body to the s
 
 $$\overrightarrow{a} = - \frac{\mu\text{ }\overrightarrow{r}}{|\overrightarrow{r}|^{3}},\text{\quad\quad}\mu = G\text{ }(M + m)$$
 
-In words: the acceleration points at the big body, and it gets smaller with the cube of the distance. The computer cannot solve this equation with a single formula for every case, so it solves it in small steps. Each step moves time forward by a tiny amount, called dt, and updates position and speed.
+In words: the acceleration points at the big body, and it gets smaller with the square of the distance. The cube in the formula appears only because the position vector r has length r, so dividing it by r cubed leaves a pull of size 1/r squared. The computer cannot solve this equation with a single formula for every case, so it solves it in small steps. Each step moves time forward by a tiny amount, called dt, and updates position and speed.
 
 The program offers three methods. Each one is a different way to take a step:
 
